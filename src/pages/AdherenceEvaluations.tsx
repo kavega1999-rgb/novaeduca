@@ -379,9 +379,9 @@ const AdherenceEvaluations = () => {
 
   const exportData = useMemo(() => buildEvaluationExport({
     trainings: filteredTrainingsByArea.filter(t => selectedTraining === "all" || t.id === selectedTraining),
-    profiles, evaluations, attempts, progress: userProgress, assignments, targetAreas,
+    profiles, areas, evaluations, attempts, progress: userProgress, assignments, targetAreas,
     viewMode, dateFrom, dateTo,
-  }), [trainings, selectedArea, selectedTraining, profiles, evaluations, attempts, userProgress, assignments, targetAreas, viewMode, dateFrom, dateTo]);
+  }), [trainings, areas, selectedArea, selectedTraining, profiles, evaluations, attempts, userProgress, assignments, targetAreas, viewMode, dateFrom, dateTo]);
 
   const exportToXLSX = () => {
     if (exportData.length === 0) {

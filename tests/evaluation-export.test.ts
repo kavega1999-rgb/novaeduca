@@ -4,7 +4,8 @@ import { buildEvaluationExport } from "../src/lib/evaluation-export";
 const training = { id: "t1", title: "Capacitación", area_id: "a1", requires_evaluation: true, visible_to_all: false };
 const profile = { id: "u1", full_name: "Empleado", area: "asistencial" };
 const base = {
-  trainings: [training], profiles: [profile], evaluations: [{ id: "e1", training_id: "t1" }],
+  trainings: [training], profiles: [profile], areas: [{ id: "a1", name: "Seguridad del Paciente" }],
+  evaluations: [{ id: "e1", training_id: "t1" }],
   assignments: [{ user_id: "u1", training_id: "t1" }], targetAreas: [], progress: [], attempts: [], viewMode: "assigned" as const,
 };
 const attempt = { id: "x1", evaluation_id: "e1", user_id: "u1", status: "completed", passed: false,
@@ -40,5 +41,11 @@ describe("evaluation export includes pending employees", () => {
   });
   test("date filters never relabel an earlier approval as not started", () => {
     expect(buildEvaluationExport({ ...base, attempts: [{ ...attempt, passed: true }], dateFrom: "2026-12-03" })).toHaveLength(0);
+  });
+  test("shows the training's area name in uppercase", () => {
+    expect(buildEvaluationExport(base)[0]).toMatchObject({ "Área de Capacitación": "SEGURIDAD DEL PACIENTE" });
+  });
+  test("leaves the training area blank when the area is unknown", () => {
+    expect(buildEvaluationExport({ ...base, areas: [] })[0]).toMatchObject({ "Área de Capacitación": "" });
   });
 });

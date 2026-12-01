@@ -26,6 +26,7 @@ interface ExportAttempt {
 interface ExportInput {
   trainings: ExportTraining[];
   profiles: ExportProfile[];
+  areas: { id: string; name: string }[];
   evaluations: { id: string; training_id: string }[];
   attempts: ExportAttempt[];
   progress: { user_id: string; training_id: string; status: string }[];
@@ -48,6 +49,7 @@ export function buildEvaluationExport(input: ExportInput) {
     pair.push(attempt);
     attemptsByPair.set(key, pair);
   }
+  const areaNames = new Map(input.areas.map(a => [a.id, a.name]));
   const assigned = new Set(input.assignments.map(a => `${a.user_id}:${a.training_id}`));
   const targets = new Set(input.targetAreas.map(a => `${a.training_id}:${a.target_area}`));
   const progress = new Map(input.progress.map(p => [`${p.user_id}:${p.training_id}`, p.status]));
@@ -73,6 +75,7 @@ export function buildEvaluationExport(input: ExportInput) {
         Documento: profile.id_number ?? "",
         Área: profile.area ?? "",
         Capacitación: training.title.toLocaleUpperCase("es"),
+        "Área de Capacitación": (areaNames.get(training.area_id) ?? "").trim().toLocaleUpperCase("es"),
         Estado: completed ? (attempt.passed ? "Aprobado" : "No Aprobado") :
           (attempt || startedContent ? "En Proceso" : "Sin Iniciar"),
         Evaluación: completed ? (attempt.passed ? "Aprobada" : "No Aprobada") :
