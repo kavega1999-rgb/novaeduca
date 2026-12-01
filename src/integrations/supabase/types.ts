@@ -32,6 +32,7 @@ export type Database = {
           user_name: string | null
           user_role: string | null
         }
+        ComputedFields: never
         Insert: {
           country?: string | null
           created_at?: string
@@ -85,6 +86,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           conclusion?: string | null
           created_at?: string
@@ -150,6 +152,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           color?: string | null
           created_at?: string
@@ -175,6 +178,7 @@ export type Database = {
           full_name: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           document_number: string
@@ -200,6 +204,7 @@ export type Database = {
           training_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           attempt_id?: string | null
           certificate_type: string
@@ -249,6 +254,7 @@ export type Database = {
           selected_option_id: string | null
           text_response: string | null
         }
+        ComputedFields: never
         Insert: {
           ai_feedback?: string | null
           attempt_id: string
@@ -307,6 +313,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           evaluation_id: string
@@ -348,6 +355,7 @@ export type Database = {
           order_index: number
           question_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -384,6 +392,7 @@ export type Database = {
           question_text: string
           question_type: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           evaluation_id: string
@@ -425,6 +434,7 @@ export type Database = {
           training_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -472,6 +482,7 @@ export type Database = {
           updated_at: string
           visible_to: Database["public"]["Enums"]["visibility_target"][]
         }
+        ComputedFields: never
         Insert: {
           category: Database["public"]["Enums"]["document_category"]
           created_at?: string
@@ -506,6 +517,7 @@ export type Database = {
           id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           area_id: string
           created_at?: string
@@ -541,6 +553,7 @@ export type Database = {
           selected_option_id: string | null
           text_response: string | null
         }
+        ComputedFields: never
         Insert: {
           attempt_id: string
           created_at?: string
@@ -597,6 +610,7 @@ export type Database = {
           training_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           evaluation_id: string
@@ -651,6 +665,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           area?: Database["public"]["Enums"]["user_area"] | null
           created_at?: string
@@ -700,6 +715,7 @@ export type Database = {
           score: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           comment?: string | null
           context?: string
@@ -736,6 +752,7 @@ export type Database = {
           value_number: number | null
           value_text: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           file_url?: string | null
@@ -790,6 +807,7 @@ export type Database = {
           target_user_id: string | null
           target_value: string | null
         }
+        ComputedFields: never
         Insert: {
           assignment_type: Database["public"]["Enums"]["survey_assignment_type"]
           created_at?: string
@@ -839,6 +857,7 @@ export type Database = {
           user_agent: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           created_at?: string
@@ -888,6 +907,7 @@ export type Database = {
           name: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           color?: string | null
           created_at?: string
@@ -917,6 +937,7 @@ export type Database = {
           question_id: string
           value: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -958,9 +979,10 @@ export type Database = {
           section_id: string | null
           survey_id: string
           updated_at: string
-          validations: Json
+          validations: NonNullable<Json>
           visibility_condition: Json | null
         }
+        ComputedFields: never
         Insert: {
           autofill_source?: string | null
           created_at?: string
@@ -975,7 +997,7 @@ export type Database = {
           section_id?: string | null
           survey_id: string
           updated_at?: string
-          validations?: Json
+          validations?: NonNullable<Json>
           visibility_condition?: Json | null
         }
         Update: {
@@ -992,7 +1014,7 @@ export type Database = {
           section_id?: string | null
           survey_id?: string
           updated_at?: string
-          validations?: Json
+          validations?: NonNullable<Json>
           visibility_condition?: Json | null
         }
         Relationships: [
@@ -1027,6 +1049,7 @@ export type Database = {
           user_agent: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           duration_seconds?: number | null
@@ -1075,6 +1098,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -1112,6 +1136,7 @@ export type Database = {
           scope_area_id: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           granted_by?: string | null
@@ -1157,6 +1182,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           allow_multiple_responses?: boolean
           autosave_enabled?: boolean
@@ -1218,6 +1244,7 @@ export type Database = {
           training_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           assigned_by?: string | null
           created_at?: string
@@ -1263,6 +1290,7 @@ export type Database = {
           target_area: Database["public"]["Enums"]["user_area"]
           training_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1314,6 +1342,7 @@ export type Database = {
           visible_to_all: boolean | null
           year: number
         }
+        ComputedFields: never
         Insert: {
           active_from?: string | null
           active_until?: string | null
@@ -1408,6 +1437,7 @@ export type Database = {
           training_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           content_viewed_completely?: boolean | null
@@ -1457,6 +1487,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
