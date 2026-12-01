@@ -32,6 +32,8 @@ import {
 import { format, subDays } from "date-fns";
 import * as XLSX from "xlsx";
 import { downloadXlsx } from "@/lib/xlsx-utils";
+import { fetchAllRows } from "@/lib/paginated-query";
+import { buildEvaluationExport } from "@/lib/evaluation-export";
 import UserDetailPanel, { type PanelType } from "@/components/adherence/UserDetailPanel";
 
 interface Evaluation {
@@ -59,11 +61,13 @@ interface Training {
   requires_evaluation: boolean | null;
   area_id: string;
   target_user_count: number | null;
+  visible_to_all: boolean | null;
 }
 
 interface Profile {
   id: string;
   full_name: string;
+  id_number: string | null;
   area: string | null;
 }
 
@@ -205,27 +209,29 @@ const AdherenceEvaluations = () => {
   const fetchData = async () => {
     setIsLoading(true);
     try {
-      const [attemptsRes, evaluationsRes, trainingsRes, profilesRes, areasRes, progressRes, assignmentsRes, targetAreasRes] = await Promise.all([
-        supabase.from("evaluation_attempts").select("*"),
-        supabase.from("evaluations").select("id, training_id, title, passing_score"),
-        supabase.from("trainings").select("id, title, requires_evaluation, area_id, target_user_count, visible_to_all"),
-        supabase.from("profiles").select("id, full_name, area"),
-        supabase.from("areas").select("id, name").order("name"),
-        supabase.from("user_progress").select("user_id, training_id, status"),
-        supabase.from("training_assignments").select("training_id, user_id"),
-        supabase.from("training_target_areas").select("training_id, target_area"),
+      const [allAttempts, allEvaluations, allTrainings, allProfiles, allAreas, allProgress, allAssignments, allTargetAreas] = await Promise.all([
+        fetchAllRows((from, to) => supabase.from("evaluation_attempts").select("*").order("id").range(from, to)),
+        fetchAllRows((from, to) => supabase.from("evaluations").select("id, training_id, title, passing_score").order("id").range(from, to)),
+        fetchAllRows((from, to) => supabase.from("trainings").select("id, title, requires_evaluation, area_id, target_user_count, visible_to_all").order("id").range(from, to)),
+        fetchAllRows((from, to) => supabase.from("profiles").select("id, full_name, area, id_number").order("id").range(from, to)),
+        fetchAllRows((from, to) => supabase.from("areas").select("id, name").order("name").order("id").range(from, to)),
+        fetchAllRows((from, to) => supabase.from("user_progress").select("user_id, training_id, status").order("id").range(from, to)),
+        fetchAllRows((from, to) => supabase.from("training_assignments").select("training_id, user_id").order("id").range(from, to)),
+        fetchAllRows((from, to) => supabase.from("training_target_areas").select("training_id, target_area").order("id").range(from, to)),
       ]);
 
-      setAttempts(attemptsRes.data || []);
-      setEvaluations(evaluationsRes.data || []);
-      setTrainings((trainingsRes.data || []) as any);
-      setProfiles(profilesRes.data || []);
-      setAreas(areasRes.data || []);
-      setUserProgress(progressRes.data || []);
-      setAssignments(assignmentsRes.data || []);
-      setTargetAreas(targetAreasRes.data || []);
+      setAttempts(allAttempts);
+      setEvaluations(allEvaluations);
+      setTrainings(allTrainings);
+      setProfiles(allProfiles);
+      setAreas(allAreas);
+      setUserProgress(allProgress);
+      setAssignments(allAssignments);
+      setTargetAreas(allTargetAreas);
     } catch (error) {
       console.error("Error fetching data:", error);
+      toast({ title: "Error al cargar", description: "No se pudieron cargar todos los registros. Recarga antes de exportar.", variant: "destructive" });
+      setTrainings([]);
     } finally {
       setIsLoading(false);
     }
@@ -371,45 +377,28 @@ const AdherenceEvaluations = () => {
     { name: "Sin Iniciar", value: notStartedCount, color: COLORS.notStarted },
   ].filter(d => d.value > 0);
 
+  const exportData = useMemo(() => buildEvaluationExport({
+    trainings: filteredTrainingsByArea.filter(t => selectedTraining === "all" || t.id === selectedTraining),
+    profiles, evaluations, attempts, progress: userProgress, assignments, targetAreas,
+    viewMode, dateFrom, dateTo,
+  }), [trainings, selectedArea, selectedTraining, profiles, evaluations, attempts, userProgress, assignments, targetAreas, viewMode, dateFrom, dateTo]);
+
   const exportToXLSX = () => {
-    const completedForExport = latestAttempts.filter(a => a.status === 'completed');
-    
-    if (completedForExport.length === 0) {
-      toast({ 
-        title: "Sin datos", 
-        description: "No hay evaluaciones finalizadas para exportar.", 
-        variant: "destructive" 
-      });
+    if (exportData.length === 0) {
+      toast({ title: "Sin datos", description: "No hay usuarios para exportar con los filtros seleccionados.", variant: "destructive" });
       return;
     }
-
-    const exportData = completedForExport.map(attempt => {
-      const evaluation = evaluations.find(e => e.id === attempt.evaluation_id);
-      const training = evaluation ? trainings.find(t => t.id === evaluation.training_id) : null;
-      const profile = profiles.find(p => p.id === attempt.user_id);
-      
-      return {
-        'Usuario': profile?.full_name || 'N/A',
-        'Área': profile?.area || 'N/A',
-        'Capacitación': training?.title || 'N/A',
-        'Puntaje': attempt.score !== null ? Math.round(attempt.score) : 'N/A',
-        'Estado': attempt.passed ? 'Aprobado' : 'No Aprobado',
-        'Fecha': attempt.completed_at ? format(new Date(attempt.completed_at), 'dd/MM/yyyy HH:mm') : 'N/A',
-      };
-    });
-
-    const worksheet = XLSX.utils.json_to_sheet(exportData);
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Evaluaciones");
-    
-    const maxWidth = 40;
-    const colWidths = Object.keys(exportData[0] || {}).map(key => ({
-      wch: Math.min(maxWidth, Math.max(key.length, ...exportData.map(row => String(row[key as keyof typeof row]).length)))
-    }));
-    worksheet['!cols'] = colWidths;
-
-    downloadXlsx(workbook, `evaluaciones_${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
-    toast({ title: "Exportado", description: `${completedForExport.length} registros descargados.` });
+    const pending = exportData.filter(row => row.Estado !== "Aprobado");
+    for (const [name, rows] of [["Evaluaciones", exportData], ["Pendientes", pending]] as const) {
+      const worksheet = XLSX.utils.json_to_sheet(rows, { header: Object.keys(exportData[0]) });
+      worksheet["!cols"] = Object.keys(exportData[0]).map(key => ({
+        wch: Math.min(60, Math.max(key.length + 2, ...rows.map(row => String(row[key as keyof typeof row]).length + 2))),
+      }));
+      XLSX.utils.book_append_sheet(workbook, worksheet, name);
+    }
+    downloadXlsx(workbook, `evaluaciones_${format(new Date(), "yyyy-MM-dd")}.xlsx`);
+    toast({ title: "Exportado", description: `${exportData.length} registros; ${pending.length} pendientes de aprobar.` });
   };
 
   if (isLoading) {
@@ -432,7 +421,7 @@ const AdherenceEvaluations = () => {
           <h1 className="text-2xl font-bold text-foreground">Adherencia de Evaluaciones</h1>
           <p className="text-muted-foreground text-sm">Resumen del estado de las evaluaciones</p>
         </div>
-        <Button onClick={exportToXLSX} variant="outline" size="sm" disabled={completedAttempts.length === 0}>
+        <Button onClick={exportToXLSX} variant="outline" size="sm" disabled={exportData.length === 0}>
           <Download className="w-4 h-4 mr-2" />
           Exportar
         </Button>
