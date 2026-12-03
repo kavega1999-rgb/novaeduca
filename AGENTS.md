@@ -8,3 +8,4 @@
 - Delete accounts through a manually authenticated, dual-admin Edge Function; a profile deletion trigger cleans dependent application records atomically with Auth deletion while retaining shared content and audit history.
 - Route password recovery to a public reset page and capture recovery intent before the auth client clears the URL; normal signed-in redirects must not intercept recovery links.
 - Build adherence exports per employee/training pair from paginated datasets and full attempt history; this includes pending assignments without losing earlier approvals or mixing progress across trainings.
+- Use the evaluation-content helper for the material-viewing prerequisite; absent material must not block evaluations, while assignment, pretest and finalized-training gates remain intact.

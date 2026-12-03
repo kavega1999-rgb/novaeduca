@@ -22,6 +22,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { format } from "date-fns";
 import * as XLSX from "xlsx";
 import { downloadXlsx } from "@/lib/xlsx-utils";
+import { isEvaluationContentReady } from "@/lib/evaluation-content";
 
 const TrainingDetail = () => {
   const { id } = useParams();
@@ -892,11 +893,13 @@ const TrainingDetail = () => {
                   <CardTitle className="text-lg">Evaluación</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {!userProgress?.content_viewed_completely ? (
+                  {needsPretest || !isEvaluationContentReady(training.content_url, userProgress?.content_viewed_completely) ? (
                     <Alert>
                       <AlertCircle className="h-4 w-4" />
                       <AlertDescription>
-                        Debes visualizar todo el contenido de la capacitación antes de poder realizar la evaluación.
+                        {needsPretest
+                          ? "Debes completar el pretest antes de realizar la evaluación."
+                          : "Debes visualizar todo el contenido de la capacitación antes de poder realizar la evaluación."}
                       </AlertDescription>
                     </Alert>
                   ) : (
