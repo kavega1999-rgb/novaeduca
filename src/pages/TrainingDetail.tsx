@@ -22,7 +22,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { format } from "date-fns";
 import * as XLSX from "xlsx";
 import { downloadXlsx } from "@/lib/xlsx-utils";
-import { isEvaluationContentReady } from "@/lib/evaluation-content";
+import { getContentProgress, isEvaluationContentReady } from "@/lib/evaluation-content";
 
 const TrainingDetail = () => {
   const { id } = useParams();
@@ -434,6 +434,8 @@ const TrainingDetail = () => {
   }
 
   const progressPercentage = userProgress?.progress_percentage || 0;
+  const hasContent = Boolean(training.content_url?.trim());
+  const contentProgress = getContentProgress(training.content_url, progressPercentage);
   const isCompleted = userProgress?.status === "completed";
   const needsPretest = training?.requires_pretest && evaluation && !pretestCompleted && !isCompleted;
 
@@ -602,7 +604,7 @@ const TrainingDetail = () => {
                       </Card>
                     )}
 
-                    {canViewContent && (!needsPretest || pretestCompleted || !canInteract) && training.content_url ? (
+                    {canViewContent && (!needsPretest || pretestCompleted || !canInteract) && hasContent ? (
                       <PagedContentViewer
                         contentUrl={training.content_url}
                         userProgressId={canInteract ? userProgress?.id : undefined}
@@ -611,15 +613,20 @@ const TrainingDetail = () => {
                         totalPages={training.total_pages || 10}
                         requiresEvaluation={training.requires_evaluation}
                       />
-                    ) : canViewContent && (!needsPretest || pretestCompleted || !canInteract) ? (
-                      <div className="w-full aspect-video bg-muted rounded-lg flex items-center justify-center">
-                        <div className="text-center">
-                          <PlayCircle className="w-16 h-16 text-muted-foreground mx-auto mb-4" />
-                          <p className="text-muted-foreground">
-                            El contenido de esta capacitación estará disponible próximamente
-                          </p>
-                        </div>
-                      </div>
+                    ) : canViewContent && !hasContent ? (
+                      <Alert>
+                        <FileText className="h-4 w-4" />
+                        <AlertDescription>
+                          Esta capacitación no tiene material de estudio. El progreso del contenido se muestra como completado.
+                          {training.requires_evaluation && evaluation && !evaluationPassed && (
+                            training.is_finished
+                              ? " La evaluación está bloqueada porque la capacitación está finalizada."
+                              : needsPretest
+                                ? " Completa primero el pretest y luego presenta la evaluación para aprobar la capacitación."
+                                : " Puedes pasar directamente a la evaluación; debes aprobarla para completar la capacitación."
+                          )}
+                        </AlertDescription>
+                      </Alert>
                     ) : !canViewContent ? (
                       <div className="w-full aspect-video bg-muted rounded-lg flex items-center justify-center">
                         <div className="text-center">
@@ -830,10 +837,16 @@ const TrainingDetail = () => {
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">Progreso</span>
-                      <span className="font-medium">{progressPercentage}%</span>
+                      <span className="text-muted-foreground">{hasContent ? "Progreso" : "Progreso del contenido"}</span>
+                      <span className="font-medium">{contentProgress}%</span>
                     </div>
-                    <Progress value={progressPercentage} className="h-2" />
+                    <Progress value={contentProgress} className="h-2" />
+                    {!hasContent && (
+                      <div className="flex items-center gap-2 text-sm text-primary">
+                        <CheckCircle className="h-4 w-4" />
+                        <span>Contenido completado</span>
+                      </div>
+                    )}
                   </div>
 
                   {!isCompleted && !training.requires_evaluation && (

@@ -5,3 +5,8 @@ export function isEvaluationContentReady(
 ): boolean {
   return !contentUrl?.trim() || contentViewedCompletely === true;
 }
+
+/** Display-only content progress; this never marks the training as passed. */
+export function getContentProgress(contentUrl: string | null | undefined, savedProgress: number): number {
+  return contentUrl?.trim() ? savedProgress : 100;
+}
