@@ -1,2 +1,4 @@
 - [x] Add administrator-only user deletion with confirmation and safe account cleanup.
 - [x] Verify permission tests and the signed-in management flow.
+- [ ] Grade open responses from saved questions and expected answers without requiring material.
+- [ ] Verify scoring tests and an authenticated response without material.

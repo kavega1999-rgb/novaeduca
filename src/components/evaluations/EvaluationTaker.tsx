@@ -153,6 +153,9 @@ const EvaluationTaker = ({ evaluationId, trainingId, onComplete }: EvaluationTak
           const errorBody = await error.context?.json().catch(() => null);
           throw new Error(errorBody?.error || error.message || 'Error al evaluar la respuesta');
         }
+        if (!data?.success) {
+          throw new Error(data?.error || 'No se pudo calificar. Tu respuesta se conserva; intenta nuevamente.');
+        }
 
         // Show feedback to user
         if (data.feedback) {
@@ -438,7 +441,7 @@ const EvaluationTaker = ({ evaluationId, trainingId, onComplete }: EvaluationTak
           {hasOpenEndedQuestions && (
             <Alert>
               <AlertDescription>
-                Esta evaluación incluye preguntas de respuesta abierta que serán evaluadas automáticamente por IA basándose en el material de capacitación.
+                Esta evaluación incluye preguntas de respuesta abierta que serán calificadas por IA según cada pregunta y su respuesta esperada, cuando esté guardada, sin exigir material adjunto.
               </AlertDescription>
             </Alert>
           )}
@@ -495,11 +498,11 @@ const EvaluationTaker = ({ evaluationId, trainingId, onComplete }: EvaluationTak
               className="min-h-[150px]"
             />
             <p className="text-xs text-muted-foreground">
-              {(textAnswers[currentQuestion.id]?.length || 0)} / 2000 caracteres
+              {(textAnswers[currentQuestion.id]?.length || 0)} caracteres
               {(textAnswers[currentQuestion.id]?.length || 0) < 10 && " (mínimo 10 caracteres)"}
             </p>
             <p className="text-xs text-muted-foreground">
-              Tu respuesta será evaluada automáticamente comparándola con el material de capacitación.
+              Se evaluará tu comprensión de la pregunta y del tema; puedes responder con tus propias palabras.
             </p>
           </div>
         ) : (

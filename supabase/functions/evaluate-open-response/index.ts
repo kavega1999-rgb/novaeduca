@@ -1,256 +1,103 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { z } from "npm:zod@3";
+import { streamChatCompletion, GatewayError } from "npm:@lovable.dev/ai-gateway@0.1.21";
+import type {} from "../_shared/ai-gateway/models.d.ts";
+import { buildGradingContext, gradingInstructions, parseGrade } from "./grading.ts";
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+const BodySchema = z.object({
+  attemptId: z.string().uuid(),
+  questionId: z.string().uuid(),
+  trainingId: z.string().uuid(),
+  textResponse: z.string().trim().min(1),
+});
+
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+});
 
 serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, { headers: corsHeaders });
-  }
-
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Método no permitido" }, 405);
   try {
-    // Verify JWT - require authenticated user
-    const authHeader = req.headers.get('Authorization');
-    if (!authHeader) {
-      return new Response(JSON.stringify({ error: "No autorizado" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-
-    // Use service role for database operations + token verification
-    const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader) return json({ error: "No autorizado" }, 401);
+    const url = Deno.env.get("SUPABASE_URL");
+    const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!url || !key) throw new Error("Configuración de calificación no disponible");
+    const supabase = createClient(url, key, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
-
     const token = authHeader.replace(/^Bearer\s+/i, "");
     const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-    if (authError || !user) {
-      console.error("Auth verification failed:", authError?.message);
-      return new Response(JSON.stringify({ error: "No autorizado" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+    if (authError || !user) return json({ error: "No autorizado" }, 401);
+    const parsed = BodySchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return json({ error: "Verifica la pregunta, el intento y la respuesta", details: parsed.error.flatten().fieldErrors }, 400);
+    const { attemptId, questionId, trainingId, textResponse } = parsed.data;
 
-    const { attemptId, questionId, textResponse, trainingId } = await req.json();
-
-    if (!attemptId || !questionId || !textResponse || !trainingId) {
-      return new Response(JSON.stringify({ error: "Faltan parámetros requeridos" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Verify user owns this attempt
     const { data: attempt, error: attemptError } = await supabase
-      .from("evaluation_attempts")
-      .select("user_id")
-      .eq("id", attemptId)
-      .single();
+      .from("evaluation_attempts").select("user_id, evaluation_id, status")
+      .eq("id", attemptId).single();
+    if (attemptError || !attempt || attempt.user_id !== user.id) return json({ error: "Acceso denegado" }, 403);
+    if (attempt.status !== "in_progress") return json({ error: "Este intento ya está finalizado" }, 409);
 
-    if (attemptError || !attempt || attempt.user_id !== user.id) {
-      console.log("Attempt ownership validation failed:", user.id);
-      return new Response(JSON.stringify({ error: "Acceso denegado" }), {
-        status: 403,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+    const { data: evaluation, error: evaluationError } = await supabase
+      .from("evaluations").select("training_id").eq("id", attempt.evaluation_id).single();
+    if (evaluationError || !evaluation || evaluation.training_id !== trainingId) return json({ error: "La capacitación no corresponde a este intento" }, 403);
 
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      throw new Error("LOVABLE_API_KEY is not configured");
-    }
-
-    // Get the training content URL
     const { data: training, error: trainingError } = await supabase
-      .from("trainings")
-      .select("content_url, title")
-      .eq("id", trainingId)
-      .single();
+      .from("trainings").select("title").eq("id", trainingId).single();
+    if (trainingError || !training) return json({ error: "No se encontró la capacitación" }, 404);
 
-    if (trainingError || !training?.content_url) {
-      console.error("Training not found:", trainingError);
-      return new Response(JSON.stringify({ error: "No se encontró el material de capacitación" }), {
-        status: 404,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Get the question details
     const { data: question, error: questionError } = await supabase
       .from("evaluation_questions")
-      .select("question_text, points")
-      .eq("id", questionId)
-      .single();
+      .select("question_text, points, question_type, evaluation_question_options(option_text, is_correct)")
+      .eq("id", questionId).eq("evaluation_id", attempt.evaluation_id).single();
+    if (questionError || !question) return json({ error: "No se encontró la pregunta de esta evaluación" }, 404);
+    if (question.question_type !== "open_ended") return json({ error: "La pregunta no es de respuesta abierta" }, 400);
 
-    if (questionError || !question) {
-      console.error("Question not found:", questionError);
-      return new Response(JSON.stringify({ error: "No se encontró la pregunta" }), {
-        status: 404,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    console.log(`Evaluating open response for user ${user.id}, question: ${question.question_text.substring(0, 50)}...`);
-
-    // Prepare the prompt for AI evaluation
-    const systemPrompt = `Eres un evaluador FLEXIBLE y COMPRENSIVO de capacitaciones. Tu tarea es evaluar si la respuesta de un usuario demuestra comprensión del tema, NO si es una copia exacta del material.
-
-FILOSOFÍA DE EVALUACIÓN:
-- El objetivo es verificar que el usuario ENTENDIÓ el concepto, no que lo memorizó palabra por palabra
-- Acepta sinónimos, parafraseo y explicaciones con palabras propias
-- Valora el esfuerzo y la intención de la respuesta
-- Sé GENEROSO en la puntuación si el usuario demuestra comprensión general
-
-CRITERIOS DE PUNTUACIÓN (SÉ FLEXIBLE):
-- 90-100%: La respuesta muestra clara comprensión del tema, aunque use palabras diferentes
-- 70-89%: La respuesta captura la idea principal, puede faltar algún detalle menor
-- 50-69%: La respuesta tiene la idea correcta pero le falta desarrollo o tiene imprecisiones menores
-- 30-49%: La respuesta toca el tema pero es muy superficial o tiene errores conceptuales
-- 0-29%: La respuesta es completamente incorrecta o no tiene relación con el tema
-
-IMPORTANTE:
-- NO penalices por redacción diferente, ortografía menor o estilo de escritura
-- Si el usuario menciona los conceptos clave con sus propias palabras, es CORRECTO
-- Responde ÚNICAMENTE con un JSON válido sin bloques de código markdown
-- El campo "score_percentage" debe ser un número entre 0 y 100
-- El campo "feedback" debe ser breve y constructivo en español (máximo 80 palabras)
-
-Formato de respuesta (JSON puro, sin \`\`\`):
-{
-  "score_percentage": 85,
-  "is_correct": true,
-  "feedback": "Buena respuesta. Demostraste comprensión del concepto principal."
-}`;
-
-    const userPrompt = `MATERIAL DE CAPACITACIÓN: "${training.title}"
-(El contenido del material está disponible en: ${training.content_url})
-
-PREGUNTA: ${question.question_text}
-
-RESPUESTA DEL USUARIO: ${textResponse}
-
-PUNTOS POSIBLES: ${question.points}
-
-Evalúa si la respuesta del usuario es correcta basándote en el contexto de la capacitación "${training.title}". Considera que el usuario ha estudiado el material y debe demostrar comprensión del tema.`;
-
-    console.log('Calling AI gateway to evaluate response...');
-
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt }
-        ],
-      }),
+    const context = buildGradingContext({
+      trainingTitle: training.title,
+      questionText: question.question_text,
+      expectedAnswers: question.evaluation_question_options
+        .filter((option: { is_correct: boolean }) => option.is_correct)
+        .map((option: { option_text: string }) => option.option_text),
+      textResponse,
+      points: question.points,
     });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error("AI gateway error:", response.status, errorText);
-      
-      if (response.status === 429) {
-        return new Response(JSON.stringify({ error: "Límite de solicitudes excedido. Por favor intenta más tarde." }), {
-          status: 429,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-      if (response.status === 402) {
-        return new Response(JSON.stringify({ error: "Se requiere agregar créditos al workspace." }), {
-          status: 402,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-      
-      throw new Error(`AI gateway error: ${response.status}`);
-    }
-
-    const data = await response.json();
-    const content = data.choices?.[0]?.message?.content;
-    
-    if (!content) {
-      throw new Error("No content in AI response");
-    }
-
-    // Parse AI response
-    let evaluation;
-    try {
-      let jsonStr = content.trim();
-      if (jsonStr.startsWith("```json")) {
-        jsonStr = jsonStr.slice(7);
-      } else if (jsonStr.startsWith("```")) {
-        jsonStr = jsonStr.slice(3);
-      }
-      if (jsonStr.endsWith("```")) {
-        jsonStr = jsonStr.slice(0, -3);
-      }
-      jsonStr = jsonStr.trim();
-      
-      evaluation = JSON.parse(jsonStr);
-    } catch (parseError) {
-      console.error("Failed to parse AI evaluation:", content);
-      // Default to partial credit if parsing fails
-      evaluation = {
-        score_percentage: 50,
-        is_correct: false,
-        feedback: "No se pudo evaluar automáticamente. Un instructor revisará tu respuesta."
-      };
-    }
-
-    // Calculate points earned (must be integer for database)
-    const scorePercentage = Math.max(0, Math.min(100, evaluation.score_percentage || 0));
-    const pointsEarned = Math.round((scorePercentage / 100) * question.points);
-    const isCorrect = scorePercentage >= 60; // Consider 60% or above as "correct"
-
-    console.log(`Evaluation result: ${scorePercentage}% - ${pointsEarned} points earned (of ${question.points})`);
-
-    // Save the answer with evaluation
-    const { error: answerError } = await supabase
-      .from("evaluation_answers")
-      .insert({
-        attempt_id: attemptId,
-        question_id: questionId,
-        text_response: textResponse,
-        is_correct: isCorrect,
-        points_earned: pointsEarned,
-        ai_feedback: evaluation.feedback,
-      });
-
-    if (answerError) {
-      console.error("Error saving answer:", answerError);
-      throw new Error("Error al guardar la respuesta");
-    }
-
-    return new Response(JSON.stringify({
-      success: true,
-      score_percentage: scorePercentage,
-      points_earned: pointsEarned,
-      is_correct: isCorrect,
-      feedback: evaluation.feedback,
-    }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    const stream = await streamChatCompletion({
+      model: "google/gemini-3.8-flash",
+      messages: [
+        { role: "system", content: gradingInstructions },
+        { role: "user", content: JSON.stringify(context) },
+      ],
     });
-
+    let content = "";
+    for await (const event of stream) {
+      if ("choices" in event) {
+        for (const choice of event.choices) content += choice.delta.content ?? "";
+      }
+    }
+    const grade = parseGrade(content, question.points);
+    const { error: answerError } = await supabase.from("evaluation_answers").insert({
+      attempt_id: attemptId,
+      question_id: questionId,
+      text_response: textResponse,
+      is_correct: grade.is_correct,
+      points_earned: grade.points_earned,
+      ai_feedback: grade.feedback,
+    });
+    if (answerError) throw new Error("No se pudo guardar la respuesta. Tu texto se conserva; intenta nuevamente.");
+    return json({ success: true, ...grade });
   } catch (error) {
-    console.error("Error in evaluate-open-response:", error);
-    return new Response(JSON.stringify({ 
-      error: error instanceof Error ? error.message : "Error al evaluar la respuesta" 
-    }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    if (error instanceof GatewayError) {
+      console.error("Open-response grading gateway failure", { code: error.code, status: error.httpStatus, outcome: error.outcome, ids: error.ids });
+      const status = error.httpStatus === 429 ? 429 : error.httpStatus === 402 ? 402 : 503;
+      const message = status === 429 ? "La IA está ocupada. Tu respuesta se conserva; intenta más tarde." : status === 402 ? "La calificación requiere créditos de IA. Tu respuesta se conserva; informa al administrador." : "No se pudo calificar ahora. Tu respuesta se conserva; intenta nuevamente.";
+      return json({ error: message }, status);
+    }
+    console.error("Open-response grading failed", error instanceof Error ? error.message : "Unknown failure");
+    return json({ error: "No se pudo guardar o calificar la respuesta. Tu texto se conserva; intenta nuevamente." }, 500);
   }
 });

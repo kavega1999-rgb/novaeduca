@@ -9,3 +9,4 @@
 - Route password recovery to a public reset page and capture recovery intent before the auth client clears the URL; normal signed-in redirects must not intercept recovery links.
 - Build adherence exports per employee/training pair from paginated datasets and full attempt history; this includes pending assignments without losing earlier approvals or mixing progress across trainings.
 - Use the evaluation-content helper for the material-viewing prerequisite and display-only content progress; absent material shows 100% without marking the training approved, while assignment, pretest and finalized-training gates remain intact.
+- Grade open responses from persisted question/reference data without requiring training material; legacy questions use the question/topic, and AI failures never fabricate scores.
